@@ -1,0 +1,6 @@
+{
+  "name": "SIGNATURE PRESS – Laundry & Fabric Care",
+  "description": "Premium mobile-first laundry management and booking application with Customer App, Admin Dashboard, Worker Panel, weight-based pricing, distance-based pickup & delivery within 10 KM, and Firebase Firestore RBAC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,436 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitive Helpers ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'stuttgartcafe0@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isWorker() {
+      return isSignedIn() && exists(/databases/$(database)/documents/workers/$(request.auth.uid));
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'photoUrl', 'active', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['customer', 'worker', 'admin']
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'phoneVerified', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('phoneVerified' in data) || data.phoneVerified is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAddress(data, userId) {
+      return data.keys().hasAll(['ownerId', 'label', 'addressLine', 'distanceKm', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'label', 'addressLine', 'landmark', 'distanceKm', 'isDefault', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 40
+        && data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 240
+        && (!('landmark' in data) || (data.landmark is string && data.landmark.size() <= 120))
+        && data.distanceKm is number && data.distanceKm > 0 && data.distanceKm <= 10
+        && data.isDefault is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleMarker(data, userId) {
+      return data.keys().hasAll(['uid', 'active', 'assignedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'phone', 'roleTitle', 'zone', 'active', 'assignedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('roleTitle' in data) || (data.roleTitle is string && data.roleTitle.size() <= 80))
+        && (!('zone' in data) || (data.zone is string && data.zone.size() <= 100))
+        && data.active is bool
+        && data.assignedAt is timestamp;
+    }
+
+    function isValidServiceItem(data, serviceId) {
+      return data.keys().hasAll(['id', 'name', 'ratePerKg', 'turnaroundHours', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'shortCode', 'ratePerKg', 'turnaroundHours', 'description', 'active', 'updatedAt'])
+        && data.id is string && data.id == serviceId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('shortCode' in data) || (data.shortCode is string && data.shortCode.size() <= 16))
+        && data.ratePerKg is number && data.ratePerKg > 0 && data.ratePerKg <= 1000
+        && data.turnaroundHours is number && data.turnaroundHours >= 4 && data.turnaroundHours <= 168
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPricingConfig(data) {
+      return data.keys().hasAll(['basePickupFee', 'perKmFee', 'maxRadiusKm', 'minWeightKg', 'taxRatePercent', 'freeDeliveryMinAmount', 'updatedAt'])
+        && data.keys().hasOnly(['basePickupFee', 'perKmFee', 'maxRadiusKm', 'minWeightKg', 'taxRatePercent', 'freeDeliveryMinAmount', 'updatedAt'])
+        && data.basePickupFee is number && data.basePickupFee >= 0 && data.basePickupFee <= 500
+        && data.perKmFee is number && data.perKmFee >= 0 && data.perKmFee <= 200
+        && data.maxRadiusKm is number && data.maxRadiusKm >= 1 && data.maxRadiusKm <= 10
+        && data.minWeightKg is number && data.minWeightKg >= 0.5 && data.minWeightKg <= 20
+        && data.taxRatePercent is number && data.taxRatePercent >= 0 && data.taxRatePercent <= 30
+        && data.freeDeliveryMinAmount is number && data.freeDeliveryMinAmount >= 0 && data.freeDeliveryMinAmount <= 50000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode', 'ownerId', 'customerName', 'serviceId', 'serviceName',
+          'ratePerKg', 'estimatedWeightKg', 'distanceKm', 'deliveryFee',
+          'taxRatePercent', 'estimatedTotal', 'status', 'paymentStatus',
+          'paymentMethod', 'pickupDate', 'pickupSlot', 'addressLabel',
+          'addressLine', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderCode', 'ownerId', 'customerName', 'workerId', 'workerName',
+          'serviceId', 'serviceName', 'ratePerKg', 'estimatedWeightKg', 'actualWeightKg',
+          'distanceKm', 'deliveryFee', 'taxRatePercent', 'estimatedTotal', 'finalTotal',
+          'status', 'paymentStatus', 'paymentMethod', 'pickupDate', 'pickupSlot',
+          'addressLabel', 'addressLine', 'notes', 'workerNote', 'createdAt', 'updatedAt'
+        ])
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 32
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && (!('workerId' in data) || (data.workerId is string && isValidId(data.workerId)))
+        && (!('workerName' in data) || (data.workerName is string && data.workerName.size() <= 100))
+        && data.serviceId is string && isValidId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 80
+        && data.ratePerKg is number && data.ratePerKg > 0 && data.ratePerKg <= 1000
+        && data.estimatedWeightKg is number && data.estimatedWeightKg >= 0.5 && data.estimatedWeightKg <= 100
+        && (!('actualWeightKg' in data) || (data.actualWeightKg is number && data.actualWeightKg >= 0.1 && data.actualWeightKg <= 150))
+        && data.distanceKm is number && data.distanceKm > 0 && data.distanceKm <= 10
+        && data.deliveryFee is number && data.deliveryFee >= 0 && data.deliveryFee <= 2000
+        && data.taxRatePercent is number && data.taxRatePercent >= 0 && data.taxRatePercent <= 30
+        && data.estimatedTotal is number
+        && data.estimatedTotal >= (data.estimatedWeightKg * data.ratePerKg) - 1
+        && data.estimatedTotal <= 100000
+        && (!('finalTotal' in data) || (
+          data.finalTotal is number &&
+          data.finalTotal >= 0 &&
+          data.finalTotal <= 150000 &&
+          (!('actualWeightKg' in data) || data.finalTotal >= (data.actualWeightKg * data.ratePerKg) - 1)
+        ))
+        && data.status in ['booked', 'pickup_scheduled', 'picked_up', 'weighed', 'processing', 'quality_check', 'out_for_delivery', 'delivered', 'cancelled']
+        && data.paymentStatus in ['pending', 'paid', 'refunded']
+        && data.paymentMethod in ['upi', 'card', 'cash']
+        && isValidDateString(data.pickupDate)
+        && data.pickupSlot is string && data.pickupSlot.size() >= 3 && data.pickupSlot.size() <= 40
+        && data.addressLabel is string && data.addressLabel.size() >= 1 && data.addressLabel.size() <= 40
+        && data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 240
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('workerNote' in data) || (data.workerNote is string && data.workerNote.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerTransition(fromStatus, toStatus) {
+      return (fromStatus in ['booked', 'pickup_scheduled'] && toStatus == 'picked_up')
+        || (fromStatus == 'picked_up' && toStatus == 'weighed')
+        || (fromStatus == 'weighed' && toStatus in ['weighed', 'processing'])
+        || (fromStatus == 'processing' && toStatus == 'quality_check')
+        || (fromStatus == 'quality_check' && toStatus == 'out_for_delivery')
+        || (fromStatus == 'out_for_delivery' && toStatus == 'delivered');
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['title', 'category', 'amount', 'date', 'recordedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'category', 'amount', 'date', 'notes', 'recordedBy', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category in ['detergents', 'utilities', 'wages', 'fuel', 'packaging', 'maintenance']
+        && data.amount is number && data.amount > 0 && data.amount <= 500000
+        && isValidDateString(data.date)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 240))
+        && data.recordedBy is string && isValidId(data.recordedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['orderId', 'orderCode', 'ownerId', 'amount', 'method', 'status', 'recordedAt'])
+        && data.keys().hasOnly(['orderId', 'orderCode', 'ownerId', 'amount', 'method', 'status', 'recordedAt'])
+        && data.orderId is string && isValidId(data.orderId)
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 32
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.amount is number && data.amount >= 0 && data.amount <= 150000
+        && data.method in ['upi', 'card', 'cash']
+        && data.status in ['pending', 'paid', 'refunded']
+        && data.recordedAt is timestamp;
+    }
+
+    // ---------- Role Marker Collections ----------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidRoleMarker(incoming(), userId);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /workers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin() && isValidRoleMarker(incoming(), userId);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---------- User Profiles & Isolated PII ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevent self-assigned elevated roles on registration
+      allow create: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'customer' && incoming().active == true) ||
+          isAdmin()
+        );
+
+      allow update: if isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])) ||
+          isAdmin()
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Private PII subcollection (strictly owner or admin; never readable by other customers or workers)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create, update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'contact'
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+
+      // Saved pickup addresses (within 10 KM service radius; strictly owner or admin)
+      match /addresses/{addressId} {
+        allow get: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(addressId)
+          && isValidAddress(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow update: if isEmailVerified()
+          && isValidId(userId)
+          && isValidId(addressId)
+          && isValidAddress(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'addressLine', 'landmark', 'distanceKm', 'isDefault', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(addressId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ---------- Public Catalog & Pricing ----------
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isValidId(serviceId)
+        && isAdmin()
+        && isValidServiceItem(incoming(), serviceId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow get: if isValidId(docId) && docId == 'pricing';
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId)
+        && docId == 'pricing'
+        && isAdmin()
+        && isValidPricingConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------- Orders (Role-Based Customer / Worker / Admin) ----------
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        ('workerId' in existing() && existing().workerId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        ('workerId' in resource.data && resource.data.workerId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow create: if isEmailVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().ownerId == request.auth.uid &&
+            incoming().status == 'booked' &&
+            incoming().paymentStatus == 'pending' &&
+            !('actualWeightKg' in incoming()) &&
+            !('finalTotal' in incoming()) &&
+            !('workerId' in incoming()) &&
+            !('workerName' in incoming()) &&
+            !('workerNote' in incoming())
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isEmailVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin override (can assign workers, update payments, adjust orders)
+          isAdmin() ||
+          // Terminal state locking for non-admins
+          (
+            !(existing().status in ['delivered', 'cancelled']) && (
+              // Tier 2: Customer reschedule / cancel strictly before pickup
+              (
+                existing().ownerId == request.auth.uid &&
+                existing().status in ['booked', 'pickup_scheduled'] &&
+                incoming().status in ['booked', 'pickup_scheduled', 'cancelled'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['pickupDate', 'pickupSlot', 'notes', 'status', 'updatedAt'])
+              ) ||
+              // Tier 3: Assigned Worker weight entry & sequential lifecycle updates (no state skipping)
+              (
+                isWorker() &&
+                'workerId' in existing() &&
+                existing().workerId == request.auth.uid &&
+                isValidWorkerTransition(existing().status, incoming().status) &&
+                (
+                  // Weighing action requires actualWeightKg + finalTotal
+                  (
+                    incoming().status == 'weighed' &&
+                    'actualWeightKg' in incoming() &&
+                    'finalTotal' in incoming() &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['actualWeightKg', 'finalTotal', 'status', 'workerNote', 'updatedAt'])
+                  ) ||
+                  // Non-weighing lifecycle advances cannot alter weights or totals
+                  (
+                    incoming().status != 'weighed' &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'workerNote', 'updatedAt'])
+                  )
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // ---------- Admin Expenses ----------
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(expenseId)
+        && isAdmin()
+        && isValidExpense(incoming())
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(expenseId)
+        && isAdmin()
+        && isValidExpense(incoming())
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'date', 'notes', 'updatedAt']);
+      allow delete: if isValidId(expenseId) && isAdmin();
+    }
+
+    // ---------- Payments Ledger ----------
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(paymentId)
+        && isAdmin()
+        && isValidPayment(incoming())
+        && incoming().recordedAt == request.time
+        && exists(/databases/$(database)/documents/orders/$(incoming().orderId));
+      allow update: if isValidId(paymentId)
+        && isAdmin()
+        && isValidPayment(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().ownerId == existing().ownerId
+        && incoming().recordedAt == existing().recordedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'method', 'amount']);
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+  }
+}

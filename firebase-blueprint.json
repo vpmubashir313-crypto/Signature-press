@@ -1,0 +1,210 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe user profile and display metadata stored separately from private contact PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["customer", "worker", "admin"] },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated personally identifiable contact details accessible only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "phoneVerified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "SavedAddress": {
+      "title": "SavedAddress",
+      "description": "Customer pickup and delivery address within the 10 KM service radius.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "addressLine": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "landmark": { "type": "string", "maxLength": 120 },
+        "distanceKm": { "type": "number" },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "label", "addressLine", "distanceKm", "isDefault", "createdAt", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Laundry service catalog entry priced per kilogram.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "shortCode": { "type": "string", "maxLength": 16 },
+        "ratePerKg": { "type": "number" },
+        "turnaroundHours": { "type": "number" },
+        "description": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ratePerKg", "turnaroundHours", "active", "updatedAt"]
+    },
+    "PricingConfig": {
+      "title": "PricingConfig",
+      "description": "Global distance-based pickup/delivery fees, tax rate, and maximum service radius.",
+      "type": "object",
+      "properties": {
+        "basePickupFee": { "type": "number" },
+        "perKmFee": { "type": "number" },
+        "maxRadiusKm": { "type": "number" },
+        "minWeightKg": { "type": "number" },
+        "taxRatePercent": { "type": "number" },
+        "freeDeliveryMinAmount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["basePickupFee", "perKmFee", "maxRadiusKm", "minWeightKg", "taxRatePercent", "freeDeliveryMinAmount", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Laundry order with estimated and actual weight billing, distance charges, and role-gated lifecycle.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "maxLength": 32 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "workerId": { "type": "string", "maxLength": 128 },
+        "workerName": { "type": "string", "maxLength": 100 },
+        "serviceId": { "type": "string", "maxLength": 64 },
+        "serviceName": { "type": "string", "maxLength": 80 },
+        "ratePerKg": { "type": "number" },
+        "estimatedWeightKg": { "type": "number" },
+        "actualWeightKg": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "taxRatePercent": { "type": "number" },
+        "estimatedTotal": { "type": "number" },
+        "finalTotal": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["booked", "pickup_scheduled", "picked_up", "weighed", "processing", "quality_check", "out_for_delivery", "delivered", "cancelled"]
+        },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded"] },
+        "paymentMethod": { "type": "string", "enum": ["upi", "card", "cash"] },
+        "pickupDate": { "type": "string", "maxLength": 20 },
+        "pickupSlot": { "type": "string", "maxLength": 40 },
+        "addressLabel": { "type": "string", "maxLength": 40 },
+        "addressLine": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "workerNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode", "ownerId", "customerName", "serviceId", "serviceName",
+        "ratePerKg", "estimatedWeightKg", "distanceKm", "deliveryFee",
+        "taxRatePercent", "estimatedTotal", "status", "paymentStatus",
+        "paymentMethod", "pickupDate", "pickupSlot", "addressLabel",
+        "addressLine", "createdAt", "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operational expense entry managed by administrators.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["detergents", "utilities", "wages", "fuel", "packaging", "maintenance"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "amount", "date", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Payment ledger record linked to a laundry order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderCode": { "type": "string", "maxLength": 32 },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["upi", "card", "cash"] },
+        "status": { "type": "string", "enum": ["pending", "paid", "refunded"] },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderCode", "ownerId", "amount", "method", "status", "recordedAt"]
+    },
+    "RoleMarker": {
+      "title": "RoleMarker",
+      "description": "Admin or worker membership marker document keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "roleTitle": { "type": "string", "maxLength": 80 },
+        "zone": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "active", "assignedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-safe user metadata; private contact info isolated in subcollection."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private PII (email, phone) strictly accessible by owner or admin."
+    },
+    "/users/{userId}/addresses/{addressId}": {
+      "schema": { "$ref": "#/entities/SavedAddress" },
+      "description": "Saved pickup addresses belonging to a customer."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMarker" },
+      "description": "Trusted administrator role marker collection."
+    },
+    "/workers/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMarker" },
+      "description": "Trusted worker role marker collection."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceItem" },
+      "description": "Laundry services catalog (Wash, Fold, Iron, Wash + Fold + Iron)."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/PricingConfig" },
+      "description": "Storefront pricing configuration including 10 KM maximum service radius."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Laundry orders with role-gated customer, worker, and admin workflows."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Admin-only business expense ledger."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Payment records scoped to customer owner or admin."
+    }
+  }
+}
